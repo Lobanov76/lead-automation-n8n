@@ -1,0 +1,1491 @@
+{
+  "id": "atlasLeadsMain01",
+  "name": "Atlas — заявки (приём, AI, CRM, менеджеры)",
+  "nodes": [
+    {
+      "id": "7885d041-a9c8-49fc-a9a1-40219dfbe471",
+      "name": "Telegram",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      },
+      "webhookId": "bce72d78-ece1-4c38-a2bf-bd0b8ac27724"
+    },
+    {
+      "id": "c6994e0d-c7d6-43e1-a468-8a1416cd79da",
+      "name": "Маршрут",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __in = $input.first()?.json || {};\n// Разбирает входящее событие Telegram и решает, куда его отправить.\n// route: 0 — приветствие, 1 — новая заявка из Telegram, 2 — нажали кнопку статуса,\n//        3 — команда /id, 4 — клиент пришёл с сайта по ссылке t.me/бот?start=ID\nconst u = __in;\n\nif (u.callback_query) {\n  const q = u.callback_query;\n  const [action, id] = String(q.data || '').split(':');\n  return [{ json: {\n    route: 2, action, id,\n    queryId: q.id,\n    chatId: q.message?.chat?.id,\n    messageId: q.message?.message_id,\n    manager: [q.from?.first_name, q.from?.last_name].filter(Boolean).join(' ') || q.from?.username || 'Менеджер',\n  } }];\n}\n\nconst m = u.message;\nif (!m) return [];\nconst chat = m.chat || {};\nconst text = (m.text || '').trim();\n\nif (/^\\/id(@\\w+)?$/i.test(text)) {\n  return [{ json: { route: 3, chatId: chat.id, chatTitle: chat.title || 'личный чат' } }];\n}\n\n// В группах (менеджеры) остальные сообщения игнорируем\nif (chat.type !== 'private') return [];\n\nconst from = m.from || {};\nconst base = {\n  chatId: chat.id,\n  tgId: String(from.id || ''),\n  tgUsername: from.username || '',\n  tgName: [from.first_name, from.last_name].filter(Boolean).join(' '),\n};\n\nconst start = text.match(/^\\/start(?:\\s+(\\S+))?/i);\nif (start) {\n  if (start[1]) return [{ json: { ...base, route: 4, id: start[1] } }];\n  return [{ json: { ...base, route: 0 } }];\n}\n\n// Заявка: текст и/или контакт (кнопка «Отправить номер»)\nconst phone = m.contact?.phone_number || '';\nconst body = text || (phone ? 'Оставил номер телефона' : '');\nif (!body) return [{ json: { ...base, route: 0 } }];\n\nreturn [{ json: {\n  ...base,\n  route: 1,\n  source: 'Telegram',\n  name: m.contact?.first_name || base.tgName,\n  phone,\n  text: body,\n} }];\n"
+      }
+    },
+    {
+      "id": "6bce6bd1-3f56-4983-a453-243801f11ce6",
+      "name": "Куда",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 5,
+        "output": "={{ $json.route }}"
+      }
+    },
+    {
+      "id": "e0cca0bc-cbbc-4301-ab92-92f8a4147b93",
+      "name": "Приветствие",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        700,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chatId }}",
+        "text": "=Здравствуйте{{ $json.tgName ? \", \" + $json.tgName : \"\" }}! 👋 Это учебный центр <b>Atlas Language School</b> (демо).\n\nНапишите одним сообщением, что вас интересует: курс (английский, IELTS, корейский, SAT, для ребёнка), удобный филиал — Чиланзар или Юнусабад, и время.\n\nИли просто задайте вопрос — ответим за минуту, а менеджер пригласит на бесплатный пробный урок. Можно писать на русском, узбекском или английском.",
+        "replyMarkup": "replyKeyboard",
+        "replyKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "📱 Отправить номер",
+                    "additionalFields": {
+                      "request_contact": true
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "replyKeyboardOptions": {
+          "resize_keyboard": true,
+          "one_time_keyboard": true
+        },
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "3b950627-960e-4bff-a635-e18ff1a43660",
+      "name": "Chat ID",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        700,
+        760
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chatId }}",
+        "text": "=chat_id этого чата ({{ $json.chatTitle }}): <code>{{ $json.chatId }}</code>",
+        "replyMarkup": "none",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "f10ae326-1538-4336-a7db-d198c8a81d9f",
+      "name": "Подождать AI",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        960
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 4,
+        "unit": "seconds"
+      },
+      "webhookId": "d730008e-087c-4452-aad5-df67e909a3c5"
+    },
+    {
+      "id": "5c20fcc0-a2c9-4b86-a2dd-b6cdd57409fb",
+      "name": "Найти по ссылке",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        920,
+        960
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Лист1"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "ID",
+              "lookupValue": "={{ $json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REPLACE_ME",
+          "name": "Google Service Account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "ef0bc936-c40c-4ff4-ae5e-3f213966901b",
+      "name": "Связка",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        960
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __in = $input.first()?.json || {};\n// Клиент оставил заявку на сайте и перешёл в бота по ссылке — присылаем ему ответ AI\nconst ev = $('Маршрут').first().json;\nconst row = __in || {};\n\nif (!row.ID) {\n  return [{ json: { chatId: ev.chatId, found: false,\n    text: 'Здравствуйте! Заявка ещё обрабатывается — менеджер свяжется с вами в ближайшее время. Если есть вопросы, напишите их сюда 🙂' } }];\n}\nreturn [{ json: { chatId: ev.chatId, found: true,\n  text: row['Ответ клиенту'] || 'Здравствуйте! Заявку получили, менеджер скоро свяжется с вами 🙌',\n  update: { 'ID': row.ID, 'Telegram ID': ev.tgId } } }];\n"
+      }
+    },
+    {
+      "id": "28b6b1ee-5a0b-437c-a1a6-abf3c7a4fc56",
+      "name": "Ответ клиенту с сайта",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1380,
+        900
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "none",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "c555dad0-10d1-4aa0-a8d8-1c3f06edd9f9",
+      "name": "Строка связки",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1380,
+        1060
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const j = $input.first().json;\nreturn j.update ? [{ json: j.update }] : [];"
+      }
+    },
+    {
+      "id": "7987fc9b-202c-4afa-a3af-c463951b28b0",
+      "name": "Сохранить Telegram ID",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1600,
+        1060
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Лист1"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ID"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REPLACE_ME",
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "id": "5f7da00c-4c8a-43f8-a3e6-9a979d4b3ece",
+      "name": "Найти заявку",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        700,
+        560
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Лист1"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "ID",
+              "lookupValue": "={{ $json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REPLACE_ME",
+          "name": "Google Service Account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "22e8f6c3-af4c-46ab-a985-b9e6e0f4f402",
+      "name": "Статус",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        560
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __in = $input.first()?.json || {};\n// Менеджер нажал кнопку в карточке заявки\nconst ev = $('Маршрут').first().json;\nconst row = __in || {};\nconst now = DateTime.now().setZone('Asia/Tashkent');\nconst stamp = now.toFormat('yyyy-MM-dd HH:mm');\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\nconst out = { chatId: ev.chatId, messageId: ev.messageId, queryId: ev.queryId };\n\nif (!row.ID) return [{ json: { ...out, kind: 2, answer: 'Заявка не найдена в таблице' } }];\n\nconst icon = { 'горячая': '🔥', 'тёплая': '🌤', 'холодная': '❄️', 'спам': '🚫' }[row['Оценка']] || '⚪️';\nconst card = [\n  `${icon} <b>Заявка · ${esc(row['Оценка'])}</b>`,\n  `👤 ${esc(row['Имя'] || 'без имени')}${row['Телефон'] ? ' · 📞 ' + esc(row['Телефон']) : ''}`,\n  `📚 ${esc(row['Курс'])} · 📍 ${esc(row['Филиал'])} · 🕒 ${esc(row['Удобное время'])}`,\n  '',\n  `💬 «${esc(String(row['Текст заявки'] || '').slice(0, 350))}»`,\n  '',\n  `🌐 ${esc(String(row['Язык'] || '').toUpperCase())} · ${esc(row['Источник'])} · ID ${esc(row.ID)}`,\n];\n\nconst taken = row['Менеджер'];\nif (ev.action === 'take') {\n  if (taken) return [{ json: { ...out, kind: 2, answer: `Уже взял(а): ${taken}` } }];\n  const created = DateTime.fromFormat(String(row['Дата']), 'yyyy-MM-dd HH:mm', { zone: 'Asia/Tashkent' });\n  const minutes = created.isValid ? Math.max(0, Math.round(now.diff(created, 'minutes').minutes)) : '';\n  card.push('', `✋ Взял(а): <b>${esc(ev.manager)}</b> · ${stamp}${minutes !== '' ? ` · реакция ${minutes} мин` : ''}`);\n  return [{ json: { ...out, kind: 0, keyboard: true, answer: 'Заявка ваша 👍',\n    update: { 'ID': row.ID, 'Статус': 'В работе', 'Менеджер': ev.manager, 'Взял в работу': stamp, 'Минут до реакции': minutes },\n    text: card.join('\\n') } }];\n}\n\nconst finals = {\n  done: ['Записан на пробный', '✅ Записан(а) на пробный урок'],\n  lost: ['Отказ', '❌ Отказ'],\n  spam: ['Спам', '🚫 Спам / не актуально'],\n};\nconst f = finals[ev.action];\nif (!f) return [{ json: { ...out, kind: 2, answer: 'Неизвестная кнопка' } }];\n\nif (taken) card.push('', `✋ Взял(а): <b>${esc(taken)}</b> · ${esc(row['Взял в работу'])}`);\ncard.push(`${f[1]} · ${esc(ev.manager)} · ${stamp}`);\nconst update = { 'ID': row.ID, 'Статус': f[0] };\nif (!taken) update['Менеджер'] = ev.manager;\nreturn [{ json: { ...out, kind: 0, keyboard: false, answer: 'Статус сохранён', update, text: card.join('\\n') } }];\n"
+      }
+    },
+    {
+      "id": "197a8712-1a91-4643-ab87-4bc36b5e0d4f",
+      "name": "Что делать",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1140,
+        560
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ $json.kind }}"
+      }
+    },
+    {
+      "id": "32435e36-c845-4e0c-aba9-cdbf31a14e0d",
+      "name": "Строка статуса",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1380,
+        500
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: $input.first().json.update }];"
+      }
+    },
+    {
+      "id": "f1cd3067-df57-468b-a0c9-2f203c0590f6",
+      "name": "Обновить статус",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1600,
+        500
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Лист1"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ID"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REPLACE_ME",
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "id": "fa156115-1146-4776-aa05-541c86d2e38f",
+      "name": "Нужны кнопки?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1820,
+        500
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $('Статус').first().json.keyboard ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "67b1fc88-5d1c-41fd-a52b-d4e45b4f8e74",
+      "name": "Карточка: в работе",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2060,
+        420
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "editMessageText",
+        "messageType": "message",
+        "chatId": "={{ $('Статус').first().json.chatId }}",
+        "messageId": "={{ $('Статус').first().json.messageId }}",
+        "text": "={{ $('Статус').first().json.text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ Записан на пробный",
+                    "additionalFields": {
+                      "callback_data": "=done:{{ $('Статус').first().json.update.ID }}"
+                    }
+                  },
+                  {
+                    "text": "❌ Отказ",
+                    "additionalFields": {
+                      "callback_data": "=lost:{{ $('Статус').first().json.update.ID }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "77e70db5-fd13-4a2d-aa4d-318fa5a35aee",
+      "name": "Карточка: закрыта",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2060,
+        600
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "editMessageText",
+        "messageType": "message",
+        "chatId": "={{ $('Статус').first().json.chatId }}",
+        "messageId": "={{ $('Статус').first().json.messageId }}",
+        "text": "={{ $('Статус').first().json.text }}",
+        "replyMarkup": "none",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "aeaf8590-0cad-480e-a430-b26e85f3915f",
+      "name": "Ответ на кнопку",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2300,
+        560
+      ],
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{ $('Статус').first().json.queryId }}",
+        "additionalFields": {
+          "text": "={{ $('Статус').first().json.answer }}"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "43ac69e4-eeb5-4236-a966-3db3967532ef",
+      "name": "Форма с сайта",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        440,
+        -420
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "atlas-lead",
+        "responseMode": "onReceived",
+        "options": {
+          "allowedOrigins": "*",
+          "responseData": "{\"ok\":true}"
+        }
+      },
+      "webhookId": "262e7510-1941-4eb7-a518-a4e7dffa16f4"
+    },
+    {
+      "id": "8d69a935-caf9-4f38-a2fa-1fa2648e9384",
+      "name": "Из формы",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        -420
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __in = $input.first()?.json || {};\n// Заявка с сайта: приводим поля формы к общему виду\nconst b = __in.body || {};\nconst clean = (v, n = 500) => String(v ?? '').trim().slice(0, n);\n\nconst parts = [\n  clean(b.course) && `Курс: ${clean(b.course)}`,\n  clean(b.branch) && `Филиал: ${clean(b.branch)}`,\n  clean(b.time) && `Время: ${clean(b.time)}`,\n  clean(b.message, 1000),\n].filter(Boolean);\n\nreturn [{ json: {\n  id: clean(b.id, 20).replace(/[^A-Za-z0-9]/g, ''),\n  source: 'Сайт',\n  name: clean(b.name, 80),\n  phone: clean(b.phone, 30),\n  tgId: '',\n  tgUsername: '',\n  chatId: '',\n  text: parts.join('\\n') || '(пустая заявка)',\n  honeypot: clean(b.website, 100), // скрытое поле: заполняют только спам-боты\n} }];\n"
+      }
+    },
+    {
+      "id": "c283145e-f839-4b96-a6ff-246796e48f17",
+      "name": "Лендинг",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        440,
+        -640
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "atlas",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "ceddb8e4-d7da-4b82-aa61-a238f1991379"
+    },
+    {
+      "id": "0d06a798-c712-4c74-a6cb-d49cacf80468",
+      "name": "Страница",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        -640
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<!doctype html>\n<html lang=\"ru\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Atlas — английский, IELTS и корейский в Ташкенте</title>\n<meta name=\"description\" content=\"Курсы английского, IELTS, корейского и SAT в Ташкенте. Группы до 10 человек, бесплатный тест и пробный урок. Чиланзар и Юнусабад.\">\n<meta name=\"theme-color\" content=\"#0b2b2a\">\n<link rel=\"icon\" href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b2b2a'/%3E%3Cpath d='M14 50C20 34 26 20 32 12C38 20 44 34 50 50' fill='none' stroke='%23f7f5ef' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M19 37C27 33.5 37 33.5 45 37' fill='none' stroke='%23ea580c' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='12' r='4.5' fill='%235eead4'/%3E%3C/svg%3E\">\n<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n<link href=\"https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&display=swap\" rel=\"stylesheet\">\n<style>\n  :root {\n    --paper: #f7f5ef;\n    --paper-2: #efeadf;\n    --ink: #0b2b2a;\n    --ink-soft: #46595a;\n    --teal: #0d9488;\n    --teal-light: #5eead4;\n    --orange: #ea580c;\n    --orange-deep: #c2410c;\n    --line: #ddd5c6;\n    --display: 'Unbounded', 'Arial Black', sans-serif;\n    --body: 'Manrope', system-ui, sans-serif;\n    --wrap: min(1200px, 100% - 48px);\n    --ease: cubic-bezier(.16, 1, .3, 1);\n  }\n  * { box-sizing: border-box; }\n  html { scroll-behavior: smooth; scrollbar-color: var(--ink) var(--paper-2); }\n  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 var(--body); -webkit-font-smoothing: antialiased; overflow-x: hidden; caret-color: var(--orange); }\n  ::selection { background: var(--teal-light); color: var(--ink); }\n  a { color: inherit; text-underline-offset: .2em; }\n  svg { display: block; }\n  .wrap { width: var(--wrap); margin-inline: auto; }\n  :focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; border-radius: 6px; }\n  h1, h2, h3 { font-family: var(--display); letter-spacing: -0.025em; line-height: 1.04; margin: 0; text-wrap: balance; }\n  h2 { font-size: clamp(34px, 4.8vw, 64px); }\n  .lead { font-size: clamp(17px, 1.5vw, 20px); color: var(--ink-soft); max-width: 34em; }\n  .skip { position: absolute; left: 12px; top: -60px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 200; }\n  .skip:focus { top: 12px; }\n\n  /* ---------- кнопки ---------- */\n  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; padding: 0 28px; border-radius: 999px; border: 2px solid var(--orange); background: var(--orange); color: #fff; font: 700 16px var(--body); text-decoration: none; cursor: pointer; transition: background .2s, border-color .2s, transform .15s var(--ease); }\n  .btn:hover { background: var(--orange-deep); border-color: var(--orange-deep); transform: translateY(-1px); }\n  .btn:active { transform: translateY(1px) scale(.98); }\n  .btn svg { width: 18px; height: 18px; transition: transform .3s var(--ease); }\n  .btn:hover svg { transform: translateX(4px); }\n  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--ink); }\n  .btn.ghost:hover { background: var(--ink); color: var(--paper); }\n\n  /* ---------- шапка ---------- */\n  header { position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: saturate(1.4) blur(12px); border-bottom: 1px solid transparent; transition: border-color .3s; }\n  header.scrolled { border-color: var(--line); }\n  .nav { display: flex; align-items: center; justify-content: space-between; height: 76px; gap: 24px; }\n  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }\n  .brand svg { width: 42px; height: 42px; }\n  .brand b { display: block; font: 800 21px/1 var(--display); letter-spacing: .02em; }\n  .brand small { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-soft); margin-top: 4px; }\n  .menu { display: flex; gap: 32px; font-weight: 600; font-size: 15px; }\n  .menu a { text-decoration: none; position: relative; padding: 6px 0; }\n  .menu a::after { content: \"\"; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--orange); transform: scaleX(0); transform-origin: left; transition: transform .3s var(--ease); }\n  .menu a:hover::after { transform: scaleX(1); }\n  .nav .btn { min-height: 46px; padding: 0 22px; font-size: 15px; }\n\n  /* ---------- первый экран ---------- */\n  .hero { position: relative; overflow: hidden; }\n  .hero-grid { position: absolute; inset: 0; pointer-events: none; color: var(--line); }\n  .hero-inner { position: relative; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(360px, .85fr); gap: clamp(32px, 5vw, 80px); align-items: center; min-height: min(calc(100svh - 76px), 920px); padding: 48px 0 72px; }\n  .hero h1 { font-size: clamp(38px, 5.6vw, 84px); font-weight: 800; }\n  .hero h1 em { font-style: normal; color: var(--teal); }\n  .hero h1 .mark { white-space: nowrap; background: linear-gradient(var(--orange), var(--orange)) no-repeat 0 94% / 100% .14em; }\n  .hero .lead { margin: 28px 0 36px; }\n  .actions { display: flex; flex-wrap: wrap; gap: 14px; }\n  .fact { margin-top: 34px; display: flex; align-items: center; gap: 12px; font-weight: 600; color: var(--ink-soft); font-size: 15px; }\n  .fact svg { width: 22px; height: 22px; color: var(--teal); flex: none; }\n\n  /* демо-чат: как быстро центр отвечает */\n  .chatcard { position: relative; justify-self: end; width: min(100%, 420px); }\n  .phone { background: var(--ink); border-radius: 36px; padding: 16px 16px 20px; box-shadow: 0 30px 60px -28px rgba(11,43,42,.55), 0 8px 18px -10px rgba(11,43,42,.3); }\n  .phone-top { display: flex; align-items: center; gap: 12px; padding: 6px 8px 16px; color: #fff; border-bottom: 1px solid rgba(255,255,255,.1); }\n  .phone-top svg { width: 40px; height: 40px; }\n  .phone-top b { font-size: 15px; }\n  .phone-top small { display: block; color: var(--teal-light); font-size: 12px; }\n  .chat { display: flex; flex-direction: column; gap: 10px; padding: 18px 6px 4px; min-height: 320px; }\n  .msg { max-width: 86%; padding: 11px 15px; border-radius: 18px; font-size: 14.5px; line-height: 1.45; }\n  .msg time { display: block; font-size: 11px; opacity: .65; margin-top: 4px; text-align: right; }\n  .msg.me { align-self: flex-end; background: var(--orange); color: #fff; border-bottom-right-radius: 6px; }\n  .msg.bot { align-self: flex-start; background: #fff; border-bottom-left-radius: 6px; }\n  .typing { align-self: flex-start; display: flex; gap: 5px; background: #fff; border-radius: 18px; padding: 14px 16px; }\n  .typing i { width: 7px; height: 7px; border-radius: 50%; background: #93a5a3; animation: dot 1s infinite; }\n  .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }\n  @keyframes dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }\n  .speed { position: absolute; left: -36px; bottom: -26px; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 12px 18px; box-shadow: 0 14px 30px -16px rgba(11,43,42,.35); font-size: 13px; color: var(--ink-soft); }\n  .speed b { display: block; font: 800 24px/1.1 var(--display); color: var(--orange); font-variant-numeric: tabular-nums; }\n\n  /* ---------- бегущая строка ---------- */\n  .ticker { background: var(--ink); color: var(--paper); overflow: hidden; padding: 22px 0; }\n  .ticker-track { display: flex; width: max-content; will-change: transform; }\n  .ticker-set { display: flex; flex: none; }\n  .ticker-set span { display: inline-flex; align-items: center; font: 700 clamp(22px, 3vw, 38px)/1 var(--display); white-space: nowrap; padding-right: 48px; }\n  .ticker-set span::after { content: \"\"; width: 12px; height: 12px; border-radius: 50%; background: var(--orange); margin-left: 48px; }\n  .ticker-set span:nth-child(3n+2)::after { background: var(--teal-light); }\n\n  /* ---------- общие секции ---------- */\n  section.sec { padding: clamp(84px, 11vw, 150px) 0; }\n  .sec-head { display: grid; grid-template-columns: 1fr minmax(0, 26em); gap: 32px; align-items: end; margin-bottom: clamp(40px, 6vw, 72px); }\n  .sec-head p { margin: 0; color: var(--ink-soft); }\n\n  /* ---------- маршрут (главный момент страницы) ---------- */\n  .route-sec { background: var(--paper-2); }\n  .route { position: relative; }\n  .route svg.map { width: 100%; height: auto; overflow: visible; }\n  .route .stop { cursor: default; }\n  .route .stop text { font-family: var(--body); }\n  .route-legend { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 18px; }\n  .route-legend div { font-size: 14px; color: var(--ink-soft); }\n  .route-legend b { display: block; font: 800 20px/1.2 var(--display); color: var(--ink); }\n  .route-v { display: none; }\n\n  /* ---------- курсы ---------- */\n  .courses { border-top: 2px solid var(--ink); }\n  .course { display: grid; grid-template-columns: 1.3fr 1.6fr .9fr 56px; gap: 24px; align-items: center; padding: 28px 8px; border-bottom: 1px solid var(--line); text-decoration: none; position: relative; transition: background .25s, padding .35s var(--ease); }\n  .course:hover { background: #fff; padding-left: 20px; padding-right: 20px; }\n  .course h3 { font-size: clamp(22px, 2.4vw, 32px); }\n  .course .who { color: var(--ink-soft); font-size: 15.5px; }\n  .course .who b { color: var(--ink); font-weight: 700; }\n  .course .price { font: 800 clamp(18px, 1.8vw, 22px)/1.2 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }\n  .course .price small { display: block; font: 500 13px var(--body); color: var(--ink-soft); }\n  .course .go { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--ink); display: grid; place-items: center; transition: background .25s, color .25s, transform .35s var(--ease); }\n  .course .go svg { width: 20px; height: 20px; }\n  .course:hover .go { background: var(--orange); border-color: var(--orange); color: #fff; transform: rotate(-45deg); }\n  .courses-note { margin-top: 22px; color: var(--ink-soft); font-size: 15px; }\n\n  /* ---------- как начать ---------- */\n  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(20px, 3vw, 44px); }\n  .step { border-top: 2px solid var(--ink); padding-top: 26px; }\n  .step .n { font: 800 64px/1 var(--display); color: var(--teal); margin-bottom: 22px; font-variant-numeric: tabular-nums; }\n  .step:nth-child(3) .n { color: var(--orange); }\n  .step h3 { font-size: 24px; margin-bottom: 10px; }\n  .step p { margin: 0; color: var(--ink-soft); }\n\n  /* ---------- филиалы: мини-карта ---------- */\n  .places { display: grid; grid-template-columns: 1.15fr .85fr; gap: clamp(24px, 4vw, 60px); align-items: center; }\n  .citymap { width: 100%; height: auto; border-radius: 28px; background: #fff; border: 1px solid var(--line); }\n  .place { padding: 26px 0; border-bottom: 1px solid var(--line); display: flex; gap: 18px; }\n  .place:first-child { border-top: 2px solid var(--ink); }\n  .place .pin { width: 46px; height: 46px; flex: none; border-radius: 14px; display: grid; place-items: center; color: #fff; }\n  .place .pin svg { width: 24px; height: 24px; }\n  .place h3 { font-size: 26px; margin-bottom: 6px; }\n  .place p { margin: 0; color: var(--ink-soft); }\n  .hours { margin-top: 26px; font-weight: 600; color: var(--ink-soft); }\n\n  /* ---------- запись ---------- */\n  .signup-sec { background: var(--ink); color: var(--paper); }\n  .signup { display: grid; grid-template-columns: .85fr 1.15fr; gap: clamp(32px, 6vw, 96px); align-items: start; }\n  .signup h2 { color: #fff; }\n  .signup .lead { color: #b6cfcb; margin-top: 22px; }\n  .perks { list-style: none; padding: 0; margin: 34px 0 0; display: grid; gap: 14px; }\n  .perks li { display: flex; gap: 12px; align-items: center; font-weight: 600; }\n  .perks svg { width: 22px; height: 22px; color: var(--teal-light); flex: none; }\n  form { display: grid; gap: 20px; }\n  .field > label, .field > legend { display: block; font-size: 14px; font-weight: 700; color: #d7e7e4; margin: 0 0 8px; padding: 0; }\n  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }\n  .field input, .field textarea { width: 100%; min-height: 56px; padding: 14px 18px; border-radius: 14px; border: 2px solid rgba(255,255,255,.16); background: rgba(255,255,255,.05); color: #fff; font: 500 16px var(--body); transition: border-color .2s, background .2s; }\n  .field textarea { min-height: 100px; resize: vertical; }\n  .field input::placeholder, .field textarea::placeholder { color: #86a6a1; }\n  .field input:hover, .field textarea:hover { border-color: rgba(255,255,255,.3); }\n  .field input:focus, .field textarea:focus { outline: none; border-color: var(--teal-light); background: rgba(255,255,255,.09); }\n  .field input[aria-invalid=\"true\"] { border-color: #fb923c; }\n  .hint { color: #fdba74; font-size: 13.5px; margin-top: 6px; }\n  .hint:empty { display: none; }\n  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }\n  .chips { display: flex; flex-wrap: wrap; gap: 8px; }\n  .chips input { position: absolute; opacity: 0; width: 1px; height: 1px; }\n  .chips label { min-height: 44px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 999px; border: 2px solid rgba(255,255,255,.18); font-weight: 600; font-size: 14.5px; color: #e3f0ee; cursor: pointer; transition: background .2s, color .2s, border-color .2s; }\n  .chips label:hover { border-color: rgba(255,255,255,.45); }\n  .chips input:checked + label { background: var(--paper); color: var(--ink); border-color: var(--paper); }\n  .chips input:focus-visible + label { outline: 3px solid var(--orange); outline-offset: 2px; }\n  form .btn { width: 100%; min-height: 60px; font-size: 17px; }\n  form .btn[disabled] { opacity: .7; cursor: progress; transform: none; }\n  .legal { margin: 0; text-align: center; font-size: 13px; color: #86a6a1; }\n  .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }\n  .form-error { display: none; border: 1px solid #fb923c; background: rgba(251,146,60,.12); color: #fed7aa; padding: 12px 16px; border-radius: 12px; font-size: 14.5px; }\n  .done { display: none; text-align: center; padding: 40px 10px; }\n  .done .ok { width: 84px; height: 84px; margin: 0 auto 24px; border-radius: 50%; background: var(--teal-light); color: var(--ink); display: grid; place-items: center; }\n  .done h3 { font-size: 32px; color: #fff; margin-bottom: 12px; }\n  .done p { color: #b6cfcb; max-width: 28em; margin: 0 auto 28px; }\n  .btn.tg { background: #229ed9; border-color: #229ed9; }\n  .btn.tg:hover { background: #1b87bb; border-color: #1b87bb; }\n\n  /* ---------- вопросы ---------- */\n  .faq { max-width: 880px; border-top: 2px solid var(--ink); }\n  .faq details { border-bottom: 1px solid var(--line); }\n  .faq summary { list-style: none; cursor: pointer; min-height: 80px; display: flex; align-items: center; justify-content: space-between; gap: 24px; font-weight: 700; font-size: 19px; }\n  .faq summary::-webkit-details-marker { display: none; }\n  .faq summary span { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--ink); flex: none; position: relative; transition: transform .35s var(--ease), background .2s; }\n  .faq summary span::before, .faq summary span::after { content: \"\"; position: absolute; left: 50%; top: 50%; width: 14px; height: 2px; background: currentColor; transform: translate(-50%, -50%); }\n  .faq summary span::after { transform: translate(-50%, -50%) rotate(90deg); }\n  .faq summary:hover span { background: var(--ink); color: var(--paper); }\n  .faq details[open] summary span { transform: rotate(45deg); }\n  .faq details p { margin: 0 0 26px; color: var(--ink-soft); max-width: 60ch; }\n\n  /* ---------- подвал ---------- */\n  footer { border-top: 1px solid var(--line); padding: 44px 0 120px; }\n  .foot { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; color: var(--ink-soft); font-size: 14px; }\n\n  .bar { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 60; display: none; }\n  .bar .btn { width: 100%; box-shadow: 0 16px 34px -14px rgba(234,88,12,.7); }\n\n  @media (max-width: 1000px) {\n    .menu { display: none; }\n    .hero-inner { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-bottom: 96px; }\n    .chatcard { justify-self: center; }\n    .sec-head, .places, .signup { grid-template-columns: 1fr; }\n    .course { grid-template-columns: 1fr auto; }\n    .course .who { grid-column: 1 / -1; grid-row: 2; }\n    .course .go { display: none; }\n  }\n  @media (max-width: 680px) {\n    body { font-size: 16px; }\n    .nav .btn { display: none; }\n    .bar { display: block; }\n    .steps, .two { grid-template-columns: 1fr; }\n    .route-h { display: none; }\n    .route-v { display: block; }\n    .route-legend { display: none; }\n    .speed { left: -8px; }\n  }\n  @media (prefers-reduced-motion: reduce) {\n    html { scroll-behavior: auto; }\n    *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }\n    .typing { display: none !important; }\n  }\n</style>\n</head>\n<body>\n<a class=\"skip\" href=\"#main\">К содержимому</a>\n\n<svg width=\"0\" height=\"0\" style=\"position:absolute\" aria-hidden=\"true\">\n  <symbol id=\"logo\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"16\" fill=\"#0b2b2a\"/><path d=\"M14 50C20 34 26 20 32 12C38 20 44 34 50 50\" fill=\"none\" stroke=\"#f7f5ef\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M19 37C27 33.5 37 33.5 45 37\" fill=\"none\" stroke=\"#ea580c\" stroke-width=\"5\" stroke-linecap=\"round\"/><circle cx=\"32\" cy=\"12\" r=\"4.5\" fill=\"#5eead4\"/></symbol>\n  <symbol id=\"arrow\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></symbol>\n  <symbol id=\"check\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m5 12.5 4.5 4.5L19 7.5\"/></symbol>\n  <symbol id=\"pin\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 21s-7-6.1-7-11.5A7 7 0 0 1 19 9.5C19 14.9 12 21 12 21z\"/><circle cx=\"12\" cy=\"9.5\" r=\"2.5\"/></symbol>\n  <symbol id=\"clock\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/></symbol>\n  <symbol id=\"tg\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M21.9 4.3 18.7 19.4c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.3-5 9.2-8.3c.4-.4-.1-.6-.6-.2L6.2 13 1.4 11.5c-1-.3-1.1-1 .2-1.5L20.5 2.7c.9-.3 1.7.2 1.4 1.6z\"/></symbol>\n</svg>\n\n<header>\n  <div class=\"wrap nav\">\n    <a class=\"brand\" href=\"#main\" aria-label=\"Atlas Language School, наверх\">\n      <svg aria-hidden=\"true\"><use href=\"#logo\"/></svg>\n      <span><b>ATLAS</b><small>Language School</small></span>\n    </a>\n    <nav class=\"menu\" aria-label=\"Разделы\">\n      <a href=\"#route\">Маршрут</a><a href=\"#courses\">Курсы и цены</a><a href=\"#places\">Филиалы</a><a href=\"#faq\">Вопросы</a>\n    </nav>\n    <a class=\"btn\" href=\"#signup\">Пробный урок</a>\n  </div>\n</header>\n\n<main id=\"main\">\n  <section class=\"hero\" data-enter>\n    <svg class=\"hero-grid\" aria-hidden=\"true\" preserveAspectRatio=\"xMidYMid slice\" viewBox=\"0 0 1440 900\">\n      <!-- сетка меридианов и параллелей: «атлас» -->\n      <g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\">\n        <path d=\"M0 150 Q720 110 1440 150M0 300 Q720 265 1440 300M0 450 Q720 420 1440 450M0 600 Q720 575 1440 600M0 750 Q720 730 1440 750\"/>\n        <path d=\"M180 0 Q120 450 180 900M420 0 Q380 450 420 900M720 0V900M1020 0 Q1060 450 1020 900M1260 0 Q1320 450 1260 900\"/>\n      </g>\n    </svg>\n    <div class=\"wrap hero-inner\">\n      <div>\n        <h1 id=\"h1\">Английский, <em>IELTS</em> и&nbsp;корейский <span class=\"mark\">в&nbsp;Ташкенте</span></h1>\n        <p class=\"lead\">Начните с бесплатного пробного урока. Группы до 10 человек в Чиланзаре и Юнусабаде: сначала 20-минутный тест на уровень, потом занятие в группе — и только потом решаете.</p>\n        <div class=\"actions\">\n          <a class=\"btn\" href=\"#signup\">Записаться на пробный урок <svg aria-hidden=\"true\"><use href=\"#arrow\"/></svg></a>\n          <a class=\"btn ghost\" href=\"#courses\">Смотреть цены</a>\n        </div>\n        <p class=\"fact\"><svg aria-hidden=\"true\"><use href=\"#clock\"/></svg>Пишите в Telegram: отвечаем за минуту, звоним в течение 15 минут</p>\n      </div>\n\n      <div class=\"chatcard\" aria-label=\"Пример переписки с центром в Telegram\">\n        <div class=\"phone\">\n          <div class=\"phone-top\">\n            <svg aria-hidden=\"true\"><use href=\"#logo\"/></svg>\n            <div><b>Atlas Language School</b><small>онлайн</small></div>\n          </div>\n          <div class=\"chat\">\n            <div class=\"msg me\">Здравствуйте! Нужен IELTS 7.0 к марту, вечером, Юнусабад. Сколько стоит?<time>19:42</time></div>\n            <div class=\"typing\" id=\"typing\" aria-hidden=\"true\"><i></i><i></i><i></i></div>\n            <div class=\"msg bot\" id=\"botmsg\">Здравствуйте! IELTS — 900 000 сум в месяц, 12 занятий. В Юнусабаде есть вечерняя группа. Приглашаем на бесплатный тест и пробный урок, менеджер позвонит в течение 15 минут.<time>19:42</time></div>\n          </div>\n        </div>\n        <div class=\"speed\"><b id=\"sec\">4 сек</b>до ответа</div>\n      </div>\n    </div>\n  </section>\n\n  <div class=\"ticker\" aria-hidden=\"true\">\n    <div class=\"ticker-track\" id=\"ticker\">\n      <div class=\"ticker-set\"><span>Hello</span><span>Salom</span><span>안녕하세요</span><span>Привет</span><span>IELTS 7.5</span><span>TOPIK II</span><span>SAT 750+</span><span>Speaking</span></div>\n      <div class=\"ticker-set\"><span>Hello</span><span>Salom</span><span>안녕하세요</span><span>Привет</span><span>IELTS 7.5</span><span>TOPIK II</span><span>SAT 750+</span><span>Speaking</span></div>\n      <div class=\"ticker-set\"><span>Hello</span><span>Salom</span><span>안녕하세요</span><span>Привет</span><span>IELTS 7.5</span><span>TOPIK II</span><span>SAT 750+</span><span>Speaking</span></div>\n    </div>\n  </div>\n\n  <section class=\"sec route-sec\" id=\"route\">\n    <div class=\"wrap\">\n      <div class=\"sec-head\">\n        <h2>Маршрут от нуля до IELTS 7.5</h2>\n        <p>Каждый уровень — около трёх месяцев в группе. Тест на первом занятии покажет, с какой точки вы стартуете.</p>\n      </div>\n\n      <div class=\"route\">\n        <svg class=\"map route-h\" viewBox=\"0 0 1200 300\" role=\"img\" aria-label=\"Маршрут: A1, A2, B1, B2, C1, затем IELTS 7.0 и выше\">\n          <path d=\"M30 230 C 160 230, 180 90, 290 90 S 430 220, 520 210 S 650 70, 760 80 S 880 230, 990 200 S 1110 60, 1170 70\" fill=\"none\" stroke=\"#ddd5c6\" stroke-width=\"10\" stroke-linecap=\"round\"/>\n          <path id=\"routeLine\" d=\"M30 230 C 160 230, 180 90, 290 90 S 430 220, 520 210 S 650 70, 760 80 S 880 230, 990 200 S 1110 60, 1170 70\" fill=\"none\" stroke=\"#0d9488\" stroke-width=\"10\" stroke-linecap=\"round\"/>\n          <g class=\"stops\">\n            <g class=\"stop\" data-at=\"0\"><circle cx=\"30\" cy=\"230\" r=\"18\" fill=\"#0b2b2a\"/><text x=\"30\" y=\"236\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"15\" font-weight=\"800\">A1</text></g>\n            <g class=\"stop\" data-at=\".22\"><circle cx=\"290\" cy=\"90\" r=\"18\" fill=\"#0b2b2a\"/><text x=\"290\" y=\"96\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"15\" font-weight=\"800\">A2</text></g>\n            <g class=\"stop\" data-at=\".43\"><circle cx=\"520\" cy=\"210\" r=\"18\" fill=\"#0b2b2a\"/><text x=\"520\" y=\"216\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"15\" font-weight=\"800\">B1</text></g>\n            <g class=\"stop\" data-at=\".63\"><circle cx=\"760\" cy=\"80\" r=\"18\" fill=\"#0b2b2a\"/><text x=\"760\" y=\"86\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"15\" font-weight=\"800\">B2</text></g>\n            <g class=\"stop\" data-at=\".82\"><circle cx=\"990\" cy=\"200\" r=\"18\" fill=\"#0b2b2a\"/><text x=\"990\" y=\"206\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"15\" font-weight=\"800\">C1</text></g>\n            <g class=\"stop goal\" data-at=\"1\"><circle cx=\"1170\" cy=\"70\" r=\"30\" fill=\"#ea580c\"/><text x=\"1170\" y=\"66\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"12\" font-weight=\"800\">IELTS</text><text x=\"1170\" y=\"82\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"12\" font-weight=\"800\">7.0+</text></g>\n          </g>\n        </svg>\n\n        <svg class=\"map route-v\" viewBox=\"0 0 300 640\" role=\"img\" aria-label=\"Маршрут: A1, A2, B1, B2, C1, затем IELTS 7.0 и выше\">\n          <path d=\"M60 30 C 60 120, 220 110, 220 200 S 60 300, 60 380 S 220 470, 220 560 L 220 600\" fill=\"none\" stroke=\"#ddd5c6\" stroke-width=\"9\" stroke-linecap=\"round\"/>\n          <path id=\"routeLineV\" d=\"M60 30 C 60 120, 220 110, 220 200 S 60 300, 60 380 S 220 470, 220 560 L 220 600\" fill=\"none\" stroke=\"#0d9488\" stroke-width=\"9\" stroke-linecap=\"round\"/>\n          <g fill=\"#0b2b2a\" font-family=\"Manrope, sans-serif\" font-weight=\"800\">\n            <circle cx=\"60\" cy=\"30\" r=\"17\"/><text x=\"60\" y=\"36\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"14\">A1</text><text x=\"90\" y=\"36\" font-size=\"14\">старт</text>\n            <circle cx=\"140\" cy=\"115\" r=\"17\"/><text x=\"140\" y=\"121\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"14\">A2</text><text x=\"170\" y=\"121\" font-size=\"14\">3 мес</text>\n            <circle cx=\"220\" cy=\"200\" r=\"17\"/><text x=\"220\" y=\"206\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"14\">B1</text><text x=\"104\" y=\"206\" font-size=\"14\">6 мес</text>\n            <circle cx=\"60\" cy=\"380\" r=\"17\"/><text x=\"60\" y=\"386\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"14\">B2</text><text x=\"90\" y=\"386\" font-size=\"14\">9 мес</text>\n            <circle cx=\"140\" cy=\"470\" r=\"17\"/><text x=\"140\" y=\"476\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"14\">C1</text><text x=\"170\" y=\"476\" font-size=\"14\">12 мес</text>\n            <circle cx=\"220\" cy=\"600\" r=\"28\" fill=\"#ea580c\"/><text x=\"220\" y=\"597\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"11\">IELTS</text><text x=\"220\" y=\"611\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"11\">7.0+</text>\n          </g>\n        </svg>\n\n        <div class=\"route-legend\">\n          <div><b>A1</b>старт с нуля</div>\n          <div><b>A2</b>через 3 месяца</div>\n          <div><b>B1</b>через 6 месяцев</div>\n          <div><b>B2</b>через 9 месяцев</div>\n          <div><b>C1</b>через 12 месяцев</div>\n          <div><b>IELTS</b>3–4 месяца подготовки</div>\n        </div>\n      </div>\n    </div>\n  </section>\n\n  <section class=\"sec\" id=\"courses\">\n    <div class=\"wrap\">\n      <div class=\"sec-head\">\n        <h2>Курсы и цены</h2>\n        <p>Цена за месяц, 12 занятий в группе до 10 человек. Утро, день или вечер в обоих филиалах.</p>\n      </div>\n      <div class=\"courses\">\n        <a class=\"course\" href=\"#signup\" data-course=\"IELTS\"><h3>IELTS</h3><span class=\"who\">Для <b>16+</b>, цель 6.5–7.5. Пробный экзамен каждый месяц, разбор Writing и Speaking.</span><span class=\"price\">900 000<small>сум / месяц</small></span><span class=\"go\" aria-hidden=\"true\"><svg><use href=\"#arrow\"/></svg></span></a>\n        <a class=\"course\" href=\"#signup\" data-course=\"General English\"><h3>General English</h3><span class=\"who\">Для <b>14+</b>, уровни A1–C1. Разговорный английский для работы и учёбы.</span><span class=\"price\">650 000<small>сум / месяц</small></span><span class=\"go\" aria-hidden=\"true\"><svg><use href=\"#arrow\"/></svg></span></a>\n        <a class=\"course\" href=\"#signup\" data-course=\"Kids English\"><h3>Kids English</h3><span class=\"who\">Для детей <b>6–13 лет</b>. Игры, проекты и разговор вместо зубрёжки.</span><span class=\"price\">550 000<small>сум / месяц</small></span><span class=\"go\" aria-hidden=\"true\"><svg><use href=\"#arrow\"/></svg></span></a>\n        <a class=\"course\" href=\"#signup\" data-course=\"Корейский (TOPIK)\"><h3>Корейский</h3><span class=\"who\">Для <b>14+</b>, с нуля до TOPIK — для учёбы и работы в Корее.</span><span class=\"price\">700 000<small>сум / месяц</small></span><span class=\"go\" aria-hidden=\"true\"><svg><use href=\"#arrow\"/></svg></span></a>\n        <a class=\"course\" href=\"#signup\" data-course=\"SAT Math\"><h3>SAT Math</h3><span class=\"who\">Для <b>15+</b>, 3 месяца. Математика SAT для поступления за рубеж.</span><span class=\"price\">850 000<small>сум / месяц</small></span><span class=\"go\" aria-hidden=\"true\"><svg><use href=\"#arrow\"/></svg></span></a>\n      </div>\n      <p class=\"courses-note\">Скидка 10% при оплате за 3 месяца, 15% — второму ребёнку из семьи. Индивидуально — от 150 000 сум за занятие.</p>\n    </div>\n  </section>\n\n  <section class=\"sec\" id=\"start\" style=\"padding-top:0\">\n    <div class=\"wrap\">\n      <div class=\"sec-head\"><h2>Первый урок за три шага</h2><p>Не нужно угадывать уровень и группу — подберём вместе.</p></div>\n      <div class=\"steps\">\n        <div class=\"step\"><div class=\"n\">1</div><h3>Заявка</h3><p>Оставляете номер на сайте или пишете в Telegram — отвечаем за минуту.</p></div>\n        <div class=\"step\"><div class=\"n\">2</div><h3>Тест на уровень</h3><p>20 минут с преподавателем: уровень, цель и удобное время.</p></div>\n        <div class=\"step\"><div class=\"n\">3</div><h3>Пробный урок</h3><p>Занятие в настоящей группе. Понравится — продолжаете, нет — ничего не платите.</p></div>\n      </div>\n    </div>\n  </section>\n\n  <section class=\"sec route-sec\" id=\"places\">\n    <div class=\"wrap places\">\n      <svg class=\"citymap\" viewBox=\"0 0 640 460\" role=\"img\" aria-label=\"Схема: два филиала Atlas в Ташкенте — Чиланзар на юго-западе и Юнусабад на севере\">\n        <rect width=\"640\" height=\"460\" fill=\"#fff\"/>\n        <g fill=\"none\" stroke=\"#efeadf\" stroke-width=\"14\" stroke-linecap=\"round\">\n          <path d=\"M-20 300 C 140 290, 260 250, 330 200 S 520 120, 660 110\"/>\n          <path d=\"M310 -20 C 300 120, 320 260, 300 480\"/>\n          <path d=\"M-20 140 C 160 160, 420 190, 660 260\"/>\n          <path d=\"M120 480 C 170 360, 220 300, 330 200\"/>\n        </g>\n        <path d=\"M-20 380 C 120 330, 220 360, 320 300 S 520 240, 660 300\" fill=\"none\" stroke=\"#ccfbf1\" stroke-width=\"22\" stroke-linecap=\"round\"/>\n        <g fill=\"none\" stroke=\"#ddd5c6\" stroke-width=\"1.2\" stroke-dasharray=\"4 8\"><circle cx=\"315\" cy=\"215\" r=\"120\"/><circle cx=\"315\" cy=\"215\" r=\"200\"/></g>\n        <g font-family=\"Manrope, sans-serif\" font-weight=\"800\">\n          <g transform=\"translate(180 340)\"><circle r=\"34\" fill=\"#0d9488\" opacity=\".18\"/><circle r=\"12\" fill=\"#0d9488\"/><text x=\"22\" y=\"-18\" font-size=\"18\" fill=\"#0b2b2a\">Чиланзар</text></g>\n          <g transform=\"translate(360 90)\"><circle r=\"34\" fill=\"#ea580c\" opacity=\".18\"/><circle r=\"12\" fill=\"#ea580c\"/><text x=\"22\" y=\"-18\" font-size=\"18\" fill=\"#0b2b2a\">Юнусабад</text></g>\n          <text x=\"300\" y=\"232\" font-size=\"13\" fill=\"#46595a\" letter-spacing=\"2\">ЦЕНТР</text>\n        </g>\n      </svg>\n      <div>\n        <h2 style=\"margin-bottom:34px\">Два филиала в&nbsp;Ташкенте</h2>\n        <div class=\"place\"><span class=\"pin\" style=\"background:#0d9488\"><svg aria-hidden=\"true\"><use href=\"#pin\"/></svg></span><div><h3>Чиланзар</h3><p>Улица Бунёдкор, Чиланзарский район</p></div></div>\n        <div class=\"place\"><span class=\"pin\" style=\"background:#ea580c\"><svg aria-hidden=\"true\"><use href=\"#pin\"/></svg></span><div><h3>Юнусабад</h3><p>Юнусабадский район</p></div></div>\n        <p class=\"hours\">Понедельник — суббота, 9:00–21:00</p>\n      </div>\n    </div>\n  </section>\n\n  <section class=\"sec signup-sec\" id=\"signup\">\n    <div class=\"wrap signup\">\n      <div>\n        <h2>Запишитесь на пробный урок</h2>\n        <p class=\"lead\">Оставьте номер — ответим в Telegram за минуту и подберём группу под ваше время.</p>\n        <ul class=\"perks\">\n          <li><svg aria-hidden=\"true\"><use href=\"#check\"/></svg>Тест на уровень, 20 минут</li>\n          <li><svg aria-hidden=\"true\"><use href=\"#check\"/></svg>Пробное занятие в группе</li>\n          <li><svg aria-hidden=\"true\"><use href=\"#check\"/></svg>Без оплаты и обязательств</li>\n        </ul>\n      </div>\n\n      <div>\n        <form id=\"f\" novalidate>\n          <div class=\"two\">\n            <div class=\"field\"><label for=\"name\">Имя</label><input id=\"name\" name=\"name\" autocomplete=\"given-name\" placeholder=\"Как к вам обращаться\" required><div class=\"hint\" id=\"name-hint\"></div></div>\n            <div class=\"field\"><label for=\"phone\">Телефон</label><input id=\"phone\" name=\"phone\" type=\"tel\" inputmode=\"tel\" autocomplete=\"tel\" placeholder=\"+998 90 123 45 67\" required><div class=\"hint\" id=\"phone-hint\"></div></div>\n          </div>\n          <fieldset class=\"field\"><legend>Курс</legend>\n            <div class=\"chips\">\n              <input type=\"radio\" name=\"course\" id=\"c1\" value=\"General English\" checked><label for=\"c1\">General English</label>\n              <input type=\"radio\" name=\"course\" id=\"c2\" value=\"IELTS\"><label for=\"c2\">IELTS</label>\n              <input type=\"radio\" name=\"course\" id=\"c3\" value=\"Kids English\"><label for=\"c3\">Для ребёнка</label>\n              <input type=\"radio\" name=\"course\" id=\"c4\" value=\"Корейский (TOPIK)\"><label for=\"c4\">Корейский</label>\n              <input type=\"radio\" name=\"course\" id=\"c5\" value=\"SAT Math\"><label for=\"c5\">SAT Math</label>\n              <input type=\"radio\" name=\"course\" id=\"c6\" value=\"Пока не знаю\"><label for=\"c6\">Пока не знаю</label>\n            </div>\n          </fieldset>\n          <div class=\"two\">\n            <fieldset class=\"field\"><legend>Филиал</legend>\n              <div class=\"chips\">\n                <input type=\"radio\" name=\"branch\" id=\"b1\" value=\"Чиланзар\" checked><label for=\"b1\">Чиланзар</label>\n                <input type=\"radio\" name=\"branch\" id=\"b2\" value=\"Юнусабад\"><label for=\"b2\">Юнусабад</label>\n                <input type=\"radio\" name=\"branch\" id=\"b3\" value=\"Не важно\"><label for=\"b3\">Не важно</label>\n              </div>\n            </fieldset>\n            <fieldset class=\"field\"><legend>Время</legend>\n              <div class=\"chips\">\n                <input type=\"radio\" name=\"time\" id=\"t1\" value=\"Утро\"><label for=\"t1\">Утро</label>\n                <input type=\"radio\" name=\"time\" id=\"t2\" value=\"День\"><label for=\"t2\">День</label>\n                <input type=\"radio\" name=\"time\" id=\"t3\" value=\"Вечер\" checked><label for=\"t3\">Вечер</label>\n              </div>\n            </fieldset>\n          </div>\n          <div class=\"field\"><label for=\"message\">Цель или вопрос — необязательно</label><textarea id=\"message\" name=\"message\" placeholder=\"Например: нужен IELTS 7.0 к лету\"></textarea></div>\n          <div class=\"hp\" aria-hidden=\"true\"><label for=\"website\">Сайт</label><input id=\"website\" name=\"website\" tabindex=\"-1\" autocomplete=\"off\"></div>\n          <div class=\"form-error\" id=\"err\" role=\"alert\">Заявка не ушла — проверьте интернет и нажмите ещё раз. Всё, что вы ввели, сохранено.</div>\n          <button class=\"btn\" id=\"btn\" type=\"submit\"><span>Записаться на пробный урок</span><svg aria-hidden=\"true\"><use href=\"#arrow\"/></svg></button>\n          <p class=\"legal\">Нажимая кнопку, вы соглашаетесь, что мы позвоним или напишем по этому номеру.</p>\n        </form>\n\n        <div class=\"done\" id=\"done\" role=\"status\" tabindex=\"-1\">\n          <div class=\"ok\"><svg width=\"40\" height=\"40\" aria-hidden=\"true\"><use href=\"#check\"/></svg></div>\n          <h3>Заявка принята</h3>\n          <p>Менеджер позвонит в течение 15 минут в рабочее время. Цену и расписание можно получить прямо сейчас в Telegram.</p>\n          <a class=\"btn tg\" id=\"tgLink\" href=\"#\" target=\"_blank\" rel=\"noopener\"><svg aria-hidden=\"true\"><use href=\"#tg\"/></svg>Получить ответ в Telegram</a>\n        </div>\n      </div>\n    </div>\n  </section>\n\n  <section class=\"sec\" id=\"faq\">\n    <div class=\"wrap\">\n      <div class=\"sec-head\"><h2>Частые вопросы</h2></div>\n      <div class=\"faq\">\n        <details><summary>Пробный урок правда бесплатный?<span aria-hidden=\"true\"></span></summary><p>Да. Тест на уровень и пробное занятие ничего не стоят и ни к чему не обязывают.</p></details>\n        <details><summary>Я совсем с нуля — подойдёт?<span aria-hidden=\"true\"></span></summary><p>Да, на General English и корейском есть группы с нуля. Тест покажет, с какого уровня начать.</p></details>\n        <details><summary>Можно платить помесячно?<span aria-hidden=\"true\"></span></summary><p>Да, оплата за месяц. При оплате сразу за три месяца — скидка 10%.</p></details>\n        <details><summary>Есть индивидуальные занятия?<span aria-hidden=\"true\"></span></summary><p>Есть, по любому курсу — от 150 000 сум за занятие.</p></details>\n      </div>\n    </div>\n  </section>\n</main>\n\n<footer>\n  <div class=\"wrap foot\">\n    <a class=\"brand\" href=\"#main\" aria-label=\"Atlas Language School, наверх\"><svg aria-hidden=\"true\"><use href=\"#logo\"/></svg><span><b>ATLAS</b><small>Language School</small></span></a>\n    <span>Демо-проект для портфолио: учебный центр выдуман, заявки обрабатывает автоматизация на n8n + AI.</span>\n  </div>\n</footer>\n\n<div class=\"bar\"><a class=\"btn\" href=\"#signup\">Записаться на пробный урок</a></div>\n\n<script src=\"https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js\"></script>\n<script src=\"https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js\"></script>\n<script>\n  // ---------- форма ----------\n  const BOT = 'your_bot_username';\n  const ENDPOINT = location.origin + '/webhook/atlas-lead';\n  const f = document.getElementById('f');\n  const phone = document.getElementById('phone');\n  const nameEl = document.getElementById('name');\n  const btn = document.getElementById('btn');\n  const btnText = btn.querySelector('span');\n\n  phone.addEventListener('input', () => {\n    let d = phone.value.replace(/\\D/g, '');\n    if (d.startsWith('998')) d = d.slice(3);\n    d = d.slice(0, 9);\n    const p = [d.slice(0, 2), d.slice(2, 5), d.slice(5, 7), d.slice(7, 9)].filter(Boolean);\n    phone.value = d ? '+998 ' + p.join(' ') : '';\n  });\n  const check = (el, id, ok, msg) => { el.setAttribute('aria-invalid', ok ? 'false' : 'true'); document.getElementById(id).textContent = ok ? '' : msg; return ok; };\n\n  document.querySelectorAll('[data-course]').forEach(a => a.addEventListener('click', () => {\n    const r = [...document.querySelectorAll('input[name=\"course\"]')].find(i => i.value === a.dataset.course);\n    if (r) r.checked = true;\n  }));\n\n  f.addEventListener('submit', async (e) => {\n    e.preventDefault();\n    const okName = check(nameEl, 'name-hint', nameEl.value.trim().length >= 2, 'Напишите, как к вам обращаться');\n    const okPhone = check(phone, 'phone-hint', phone.value.replace(/\\D/g, '').length === 12, 'Нужен номер в формате +998 XX XXX XX XX');\n    if (!okName) return nameEl.focus();\n    if (!okPhone) return phone.focus();\n    btn.disabled = true; btnText.textContent = 'Отправляем…';\n    document.getElementById('err').style.display = 'none';\n    const data = Object.fromEntries(new FormData(f).entries());\n    data.id = 'W' + Date.now().toString(36).toUpperCase().slice(-6);\n    try {\n      const r = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });\n      if (!r.ok) throw new Error(r.status);\n      document.getElementById('tgLink').href = 'https://t.me/' + BOT + '?start=' + data.id;\n      f.style.display = 'none';\n      const done = document.getElementById('done');\n      done.style.display = 'block'; done.focus();\n    } catch (x) {\n      document.getElementById('err').style.display = 'block';\n      btn.disabled = false; btnText.textContent = 'Записаться на пробный урок';\n    }\n  });\n\n  const header = document.querySelector('header');\n  addEventListener('scroll', () => header.classList.toggle('scrolled', scrollY > 8), { passive: true });\n\n  // ---------- движение ----------\n  window.addEventListener('load', () => {\n    if (!window.gsap) return;\n    gsap.registerPlugin(ScrollTrigger);\n    const mm = gsap.matchMedia();\n\n    mm.add('(prefers-reduced-motion: no-preference)', () => {\n      // 1. Вход первого экрана — один раз\n      gsap.timeline({ defaults: { ease: 'expo.out' } })\n        .from('.hero h1', { y: 40, opacity: 0, duration: 1 })\n        .fromTo('.hero h1 .mark', { backgroundSize: '0% .14em' }, { backgroundSize: '100% .14em', duration: .8, ease: 'power2.inOut' }, '-=.5')\n        .from('.hero .lead, .hero .actions, .hero .fact', { y: 20, opacity: 0, duration: .8, stagger: .08 }, '-=.8')\n        .from('.chatcard', { y: 50, opacity: 0, duration: 1.1 }, .15);\n\n      // демо-чат: «печатает» → ответ, по кругу\n      const typing = document.getElementById('typing'), bot = document.getElementById('botmsg'), sec = document.getElementById('sec');\n      gsap.set(bot, { display: 'none', opacity: 0, y: 10 });\n      const c = { s: 0 };\n      gsap.timeline({ repeat: -1, repeatDelay: 2.5, delay: 1.4 })\n        .set(typing, { display: 'flex' }).set(bot, { display: 'none', opacity: 0, y: 10 })\n        .fromTo(c, { s: 0 }, { s: 4, duration: 2.2, ease: 'none', onUpdate: () => sec.textContent = Math.round(c.s) + ' сек' })\n        .set(typing, { display: 'none' }).set(bot, { display: 'block' })\n        .to(bot, { opacity: 1, y: 0, duration: .5, ease: 'back.out(1.6)' })\n        .to(bot, { opacity: 0, duration: .4 }, '+=5');\n\n      // 2. Бегущая строка: три одинаковых набора, сдвиг ровно на один — без рывка\n      const track = document.getElementById('ticker');\n      const setW = track.children[0].offsetWidth;\n      gsap.to(track, { x: -setW, duration: setW / 70, ease: 'none', repeat: -1 });\n\n      // 3. Главный момент: маршрут прокладывается по мере прокрутки\n      const tl = gsap.timeline({ scrollTrigger: { trigger: '#route .route', start: 'top 78%', end: 'bottom 50%', scrub: .6 } });\n      ['#routeLine', '#routeLineV'].forEach(id => {\n        const p = document.querySelector(id);\n        let len = 0; try { len = p.getTotalLength(); } catch (e) {}\n        if (!len) len = 2000;\n        gsap.set(p, { strokeDasharray: len, strokeDashoffset: len });\n        tl.to(p, { strokeDashoffset: 0, duration: 1, ease: 'none' }, 0);\n      });\n      gsap.utils.toArray('.route-h .stop').forEach(s => {\n        tl.from(s, { scale: 0, transformOrigin: '50% 50%', duration: .08, ease: 'back.out(2.5)' }, Math.max(0, +s.dataset.at - .04));\n      });\n    });\n  });\n</script>\n</body>\n</html>\n",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "9ee6371c-77ec-4f65-ab01-878cc5cbcc6e",
+      "name": "Заявка",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __in = $input.first()?.json || {};\n// Общая карточка заявки: ID, время по Ташкенту, нормализованный телефон\nconst now = DateTime.now().setZone('Asia/Tashkent');\nconst j = __in;\n\nfunction normPhone(raw) {\n  let d = String(raw || '').replace(/\\D/g, '');\n  if (d.length === 9) d = '998' + d;\n  if (d.length === 12 && d.startsWith('998')) {\n    return `+998 ${d.slice(3, 5)} ${d.slice(5, 8)} ${d.slice(8, 10)} ${d.slice(10, 12)}`;\n  }\n  return raw ? String(raw) : '';\n}\n\n// Телефон мог быть написан прямо в тексте заявки\nlet phone = normPhone(j.phone);\nif (!phone) {\n  const found = String(j.text || '').match(/(?:\\+?998|8)?[\\s\\-()]*\\d{2}[\\s\\-()]*\\d{3}[\\s\\-]*\\d{2}[\\s\\-]*\\d{2}/);\n  if (found) phone = normPhone(found[0]);\n}\n\nconst id = j.id || ('A' + Date.now().toString(36).toUpperCase().slice(-6));\n\nreturn [{ json: {\n  ...j,\n  id,\n  phone,\n  date: now.toFormat('yyyy-MM-dd HH:mm'),\n  ts: now.toMillis(),\n  nowText: now.setLocale('ru').toFormat(\"cccc, d MMMM yyyy, HH:mm\"),\n} }];\n"
+      }
+    },
+    {
+      "id": "fd501ec8-47d2-48ae-ac84-fb24cc663894",
+      "name": "Все заявки",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1180,
+        -200
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Лист1"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REPLACE_ME",
+          "name": "Google Service Account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "d2a60c34-75ba-440a-a641-d36b4df5f887",
+      "name": "Промпт",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        -200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Проверка на повтор (тот же телефон или Telegram) + запрос к Gemini\nconst lead = $('Заявка').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.ID);\n\nconst digits = s => String(s || '').replace(/\\D/g, '');\nconst prev = rows.filter(r =>\n  (lead.phone && digits(r['Телефон']) === digits(lead.phone)) ||\n  (lead.tgId && String(r['Telegram ID']) === String(lead.tgId))\n);\nconst repeat = prev.length ? prev[prev.length - 1] : null;\n\n// Клиент из Telegram просто нажал «Отправить номер» к уже существующей заявке —\n// не создаём новую, а дописываем телефон в старую.\nif (lead.source === 'Telegram' && lead.text === 'Оставил номер телефона' && repeat) {\n  const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n  return [{ json: {\n    kind: 1,\n    update: { 'ID': repeat.ID, 'Телефон': lead.phone },\n    groupText: `📞 ${esc(repeat['Имя'] || lead.name || 'Клиент')} оставил номер к заявке ${esc(repeat.ID)}: <b>${esc(lead.phone)}</b>`,\n    chatId: lead.chatId,\n  } }];\n}\n\nconst BUSINESS = \"# Демо-бизнес: учебный центр «Atlas Language School» (выдуман для портфолио)\\n\\nТашкент, 2 филиала: Чиланзар (ул. Бунёдкор, ориентир — м. «Новза»), Юнусабад (ориентир — м. «Шахристан»).\\nРаботаем Пн–Сб 9:00–21:00. Телефон-заглушка: +998 90 000 00 00.\\n\\n## Курсы и цены (сум в месяц, 12 занятий)\\n| Курс | Возраст | Длительность | Цена |\\n|---|---|---|---|\\n| General English (A1–C1) | 14+ | 3 мес. на уровень | 650 000 |\\n| IELTS (цель 6.5–7.5) | 16+ | 3–4 мес. | 900 000 |\\n| Kids English | 6–13 | учебный год | 550 000 |\\n| Корейский (TOPIK) | 14+ | 3 мес. на уровень | 700 000 |\\n| SAT Math | 15+ | 3 мес. | 850 000 |\\n| Индивидуально (любой курс) | — | — | от 150 000 за занятие |\\n\\n- Группы до 10 человек, утро / день / вечер.\\n- **Бесплатно:** тест на уровень (20 мин) + пробный урок.\\n- Скидки: 10% при оплате за 3 месяца, 15% второму ребёнку из семьи.\\n\\n## Как оцениваем заявку\\n- **Горячая** — понятен курс, хочет начать в ближайшие 2 недели, просит пробный урок/тест/цену, есть телефон.\\n- **Тёплая** — интересуется, но сроки размытые («может, летом»), или не определился с курсом.\\n- **Холодная** — просто спросил, без контакта и намерения.\\n- **Спам** — реклама, бессмыслица, не про учёбу.\\n\\n## Что делает менеджер\\nЗвонит, записывает на бесплатный тест и пробный урок, подбирает группу и филиал.\\n\";\n\nconst system = `Ты — AI-ассистент отдела продаж учебного центра. Разбираешь входящую заявку.\nДанные центра:\n${BUSINESS}\n\nСейчас в Ташкенте: ${lead.nowText}. Центр работает Пн–Сб 9:00–21:00.\n\nВерни строго JSON по схеме. Правила:\n- name, phone: из заявки; если нет — пустая строка. Телефон не выдумывай.\n- course: один из «General English», «IELTS», «Kids English», «Корейский (TOPIK)», «SAT Math», «Индивидуально», «не определён».\n- branch: «Чиланзар», «Юнусабад» или «не указан» (если клиент назвал район/метро рядом — выбери ближайший).\n- time: удобное время своими словами («вечер», «будни после 18», …) или «не указано».\n- language: язык клиента — ru, uz или en.\n- score: «горячая», «тёплая», «холодная» или «спам» — строго по правилам оценки из данных центра.\n  Если есть телефон (или заявка пришла с сайта с именем и выбранным курсом) — это НЕ спам, даже если комментарий пустой или бессмысленный:\n  оценивай по выбранным полям, а в reason отметь, что комментарий неинформативный.\n- reason: 1 короткое предложение по-русски — почему такая оценка.\n- summary: суть заявки для менеджера, до 12 слов, по-русски.\n- next_step: что менеджеру сделать, 1 предложение по-русски.\n- reply: сообщение клиенту НА ЕГО ЯЗЫКЕ (узбекский — латиницей). Тёплое, 2–4 предложения, до 450 символов, без markdown.\n  Обратись по имени, если оно есть. Подтверди, что понял запрос, коротко ответь на прямой вопрос, если ответ есть в данных центра (цена, филиал, возраст).\n  Предложи бесплатный тест на уровень и пробный урок. Скажи, что менеджер свяжется в течение 15 минут;\n  если сейчас нерабочее время — что свяжется завтра с 9:00 (в воскресенье — в понедельник).\n  Если телефона нет и заявка пришла с сайта — ничего не проси. Если из Telegram и телефона нет — попроси оставить номер кнопкой ниже.\n  Для спама reply — пустая строка.`;\n\nconst user = `Источник: ${lead.source}\nИмя из профиля/формы: ${lead.name || '—'}\nТелефон: ${lead.phone || '—'}\nТекст заявки:\n${lead.text}`;\n\nconst S = { type: 'STRING' };\nconst body = {\n  systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }],\n  generationConfig: {\n    temperature: 0.3,\n    responseMimeType: 'application/json',\n    responseSchema: {\n      type: 'OBJECT',\n      properties: { name: S, phone: S, course: S, branch: S, time: S, language: S, score: S, reason: S, summary: S, next_step: S, reply: S },\n      required: ['course', 'branch', 'time', 'language', 'score', 'reason', 'summary', 'next_step', 'reply'],\n    },\n  },\n};\n\nreturn [{ json: { kind: 0, body, repeat: repeat ? { id: repeat.ID, date: repeat['Дата'], status: repeat['Статус'] } : null } }];\n"
+      }
+    },
+    {
+      "id": "972258fd-aeae-4e3f-a8fd-df5eed559414",
+      "name": "Тип",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1620,
+        -200
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.kind }}"
+      }
+    },
+    {
+      "id": "d3602da8-5315-45bd-a47a-aeb095dbf0af",
+      "name": "Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1860,
+        -300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 25000
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "REPLACE_ME",
+          "name": "Gemini"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1500,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "34433b06-3aa1-46fa-af3c-782fcb51336f",
+      "name": "Итог",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        -300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const __in = $input.first()?.json || {};\n// Разбираем ответ AI. Если AI недоступен — заявка всё равно не теряется.\nconst lead = $('Заявка').first().json;\nconst repeat = $('Промпт').first().json.repeat;\nconst r = __in;\n\nlet ai = null;\ntry {\n  const txt = r.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';\n  ai = JSON.parse(txt);\n} catch (e) { ai = null; }\n\nconst aiOk = !!(ai && ai.score);\nif (!aiOk) {\n  ai = {\n    name: '', phone: '', course: 'не определён', branch: 'не указан', time: 'не указано',\n    language: /[ўғқҳ]|salom|assalomu|kurs|narx/i.test(lead.text) ? 'uz' : 'ru',\n    score: 'не оценена', reason: 'AI недоступен — заявка сохранена без оценки',\n    summary: lead.text.slice(0, 80), next_step: 'Связаться и уточнить запрос', reply: '',\n  };\n}\nif (lead.honeypot) { ai.score = 'спам'; ai.reason = 'Заполнено скрытое поле — бот'; ai.reply = ''; }\n\nconst scores = ['горячая', 'тёплая', 'холодная', 'спам'];\nlet score = String(ai.score || '').toLowerCase().replace('теплая', 'тёплая');\nif (aiOk && !scores.includes(score)) score = 'тёплая';\nif (!aiOk) score = 'не оценена';\n\nconst name = lead.name || ai.name || '';\nconst phone = lead.phone || ai.phone || '';\nconst lang = ['ru', 'uz', 'en'].includes(ai.language) ? ai.language : 'ru';\n\nconst fallbackReply = {\n  ru: `Здравствуйте${name ? ', ' + name : ''}! Заявку получили 🙌 Менеджер свяжется с вами в течение 15 минут в рабочее время (Пн–Сб 9:00–21:00). Бесплатно проведём тест на уровень и пробный урок.`,\n  uz: `Assalomu alaykum${name ? ', ' + name : ''}! Arizangiz qabul qilindi 🙌 Menejer ish vaqtida (Du–Sha 9:00–21:00) 15 daqiqa ichida bog'lanadi. Darajani aniqlash testi va sinov darsi — bepul.`,\n  en: `Hello${name ? ', ' + name : ''}! We've got your request 🙌 A manager will contact you within 15 minutes during working hours (Mon–Sat 9:00–21:00). The level test and trial lesson are free.`,\n};\nconst reply = score === 'спам' ? '' : (ai.reply || fallbackReply[lang]);\n\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst icon = { 'горячая': '🔥', 'тёплая': '🌤', 'холодная': '❄️', 'спам': '🚫', 'не оценена': '⚪️' }[score];\n\nconst lines = [\n  `${icon} <b>Новая заявка · ${score}</b>`,\n  `👤 ${esc(name || 'без имени')}${phone ? ' · 📞 ' + esc(phone) : ''}`,\n  `📚 ${esc(ai.course)} · 📍 ${esc(ai.branch)} · 🕒 ${esc(ai.time)}`,\n  '',\n  `💬 «${esc(lead.text.slice(0, 350))}»`,\n  '',\n  `🤖 ${esc(ai.reason)}`,\n  `➡️ ${esc(ai.next_step)}`,\n];\nif (repeat) lines.push(`♻️ Уже обращался ${esc(repeat.date)} (заявка ${esc(repeat.id)}, ${esc(repeat.status || 'без статуса')})`);\nconst tgLink = lead.tgUsername ? `https://t.me/${lead.tgUsername}` : (lead.tgId ? `tg://user?id=${lead.tgId}` : '');\nlines.push('');\nlines.push(`🌐 ${lang.toUpperCase()} · ${esc(lead.source)} · ID ${lead.id}${tgLink ? ` · <a href=\"${tgLink}\">написать в Telegram</a>` : ''}`);\n\nconst row = {\n  'Дата': lead.date,\n  'ID': lead.id,\n  'Источник': lead.source,\n  'Имя': name,\n  'Телефон': phone,\n  'Telegram ID': lead.tgId,\n  'Курс': ai.course,\n  'Филиал': ai.branch,\n  'Удобное время': ai.time,\n  'Язык': lang,\n  'Оценка': score,\n  'Причина оценки': ai.reason,\n  'Текст заявки': lead.text,\n  'Статус': score === 'спам' ? 'Спам' : 'Новая',\n  'Менеджер': '',\n  'Взял в работу': '',\n  'Минут до реакции': '',\n  'Ответ клиенту': reply,\n  'Напоминание': '',\n};\n\nreturn [{ json: {\n  row,\n  score,\n  card: lines.join('\\n'),\n  reply,\n  source: lead.source,\n  chatId: lead.chatId,\n  needPhone: lead.source === 'Telegram' && !phone,\n  id: lead.id,\n} }];\n"
+      }
+    },
+    {
+      "id": "9acec720-3c75-4587-aa3f-70f4df457f79",
+      "name": "Строка",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2300,
+        -300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: $input.first().json.row }];"
+      }
+    },
+    {
+      "id": "5a3821e5-6761-4bd4-a78e-61c0a64d4fc3",
+      "name": "В таблицу",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2520,
+        -300
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Лист1"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "useAppend": true
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REPLACE_ME",
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "id": "fbb7b0fe-ad4a-4376-a40e-227f0d6b9cb2",
+      "name": "Спам?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2740,
+        -300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $('Итог').first().json.score === 'спам' ? 1 : 0 }}"
+      }
+    },
+    {
+      "id": "5c72891d-7a1d-4910-a9b8-7a11417fdde9",
+      "name": "Карточка менеджерам",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2980,
+        -380
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "-100YOUR_MANAGERS_GROUP_ID",
+        "text": "={{ $('Итог').first().json.card }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✋ Беру",
+                    "additionalFields": {
+                      "callback_data": "=take:{{ $('Итог').first().json.id }}"
+                    }
+                  },
+                  {
+                    "text": "🚫 Спам/неактуально",
+                    "additionalFields": {
+                      "callback_data": "=spam:{{ $('Итог').first().json.id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "8c755553-8457-4ffe-a6aa-9a89d83538c8",
+      "name": "Откуда",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3220,
+        -380
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ $('Итог').first().json.source !== 'Telegram' ? 2 : ($('Итог').first().json.needPhone ? 0 : 1) }}"
+      }
+    },
+    {
+      "id": "2460f06b-b1d9-4ff1-a7ba-79ccf7b27259",
+      "name": "Ответ клиенту + номер",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3460,
+        -480
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Итог').first().json.chatId }}",
+        "text": "={{ $('Итог').first().json.reply }}",
+        "replyMarkup": "replyKeyboard",
+        "replyKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "📱 Отправить номер",
+                    "additionalFields": {
+                      "request_contact": true
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "replyKeyboardOptions": {
+          "resize_keyboard": true,
+          "one_time_keyboard": true
+        },
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "fa84a464-3612-41bf-a705-d6f8eb4deba8",
+      "name": "Ответ клиенту",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3460,
+        -300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Итог').first().json.chatId }}",
+        "text": "={{ $('Итог').first().json.reply }}",
+        "replyMarkup": "replyKeyboardRemove",
+        "replyKeyboardRemove": {
+          "remove_keyboard": true
+        },
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "22f81fee-a47d-4d5b-a100-c0fa79d0e630",
+      "name": "Строка телефона",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1860,
+        -60
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: $input.first().json.update }];"
+      }
+    },
+    {
+      "id": "5d21abdd-8df6-469d-a595-e471c66fffb9",
+      "name": "Дописать телефон",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2080,
+        -60
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Лист1"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ID"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REPLACE_ME",
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "id": "0b739160-a9ca-4361-a038-9d2909ecb8f1",
+      "name": "Телефон менеджерам",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2300,
+        -60
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "-100YOUR_MANAGERS_GROUP_ID",
+        "text": "={{ $('Промпт').first().json.groupText }}",
+        "replyMarkup": "none",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "508a883c-0276-4492-a482-8a9743eff767",
+      "name": "Спасибо за номер",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2520,
+        -60
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Промпт').first().json.chatId }}",
+        "text": "Спасибо! Номер получили — менеджер скоро позвонит 📞",
+        "replyMarkup": "replyKeyboardRemove",
+        "replyKeyboardRemove": {
+          "remove_keyboard": true
+        },
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram": {
+      "main": [
+        [
+          {
+            "node": "Маршрут",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Маршрут": {
+      "main": [
+        [
+          {
+            "node": "Куда",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Куда": {
+      "main": [
+        [
+          {
+            "node": "Приветствие",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Заявка",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Найти заявку",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chat ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Подождать AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Подождать AI": {
+      "main": [
+        [
+          {
+            "node": "Найти по ссылке",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Найти по ссылке": {
+      "main": [
+        [
+          {
+            "node": "Связка",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Связка": {
+      "main": [
+        [
+          {
+            "node": "Ответ клиенту с сайта",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Строка связки",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Строка связки": {
+      "main": [
+        [
+          {
+            "node": "Сохранить Telegram ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Найти заявку": {
+      "main": [
+        [
+          {
+            "node": "Статус",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Статус": {
+      "main": [
+        [
+          {
+            "node": "Что делать",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Что делать": {
+      "main": [
+        [
+          {
+            "node": "Строка статуса",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [],
+        [
+          {
+            "node": "Ответ на кнопку",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Строка статуса": {
+      "main": [
+        [
+          {
+            "node": "Обновить статус",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Обновить статус": {
+      "main": [
+        [
+          {
+            "node": "Нужны кнопки?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Нужны кнопки?": {
+      "main": [
+        [
+          {
+            "node": "Карточка: в работе",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Карточка: закрыта",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Карточка: в работе": {
+      "main": [
+        [
+          {
+            "node": "Ответ на кнопку",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Карточка: закрыта": {
+      "main": [
+        [
+          {
+            "node": "Ответ на кнопку",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Форма с сайта": {
+      "main": [
+        [
+          {
+            "node": "Из формы",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Лендинг": {
+      "main": [
+        [
+          {
+            "node": "Страница",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Из формы": {
+      "main": [
+        [
+          {
+            "node": "Заявка",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Заявка": {
+      "main": [
+        [
+          {
+            "node": "Все заявки",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Все заявки": {
+      "main": [
+        [
+          {
+            "node": "Промпт",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Промпт": {
+      "main": [
+        [
+          {
+            "node": "Тип",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Тип": {
+      "main": [
+        [
+          {
+            "node": "Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Строка телефона",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini": {
+      "main": [
+        [
+          {
+            "node": "Итог",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Итог": {
+      "main": [
+        [
+          {
+            "node": "Строка",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Строка": {
+      "main": [
+        [
+          {
+            "node": "В таблицу",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "В таблицу": {
+      "main": [
+        [
+          {
+            "node": "Спам?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Спам?": {
+      "main": [
+        [
+          {
+            "node": "Карточка менеджерам",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Карточка менеджерам": {
+      "main": [
+        [
+          {
+            "node": "Откуда",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Откуда": {
+      "main": [
+        [
+          {
+            "node": "Ответ клиенту + номер",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ответ клиенту",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Строка телефона": {
+      "main": [
+        [
+          {
+            "node": "Дописать телефон",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Дописать телефон": {
+      "main": [
+        [
+          {
+            "node": "Телефон менеджерам",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Телефон менеджерам": {
+      "main": [
+        [
+          {
+            "node": "Спасибо за номер",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Tashkent",
+    "saveManualExecutions": true
+  },
+  "pinData": {}
+}

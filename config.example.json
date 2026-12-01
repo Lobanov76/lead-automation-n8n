@@ -1,0 +1,12 @@
+{
+  "sheetId": "YOUR_GOOGLE_SHEET_ID",
+  "groupChatId": "-100YOUR_MANAGERS_GROUP_ID",
+  "ownerChatId": "YOUR_OWNER_CHAT_ID",
+  "botUsername": "your_bot_username",
+  "geminiModel": "gemini-3.5-flash-lite",
+  "credentials": {
+    "telegram": { "id": "REPLACE_ME", "name": "Telegram bot" },
+    "gemini": { "id": "REPLACE_ME", "name": "Gemini" },
+    "google": { "id": "REPLACE_ME", "name": "Google Service Account" }
+  }
+}

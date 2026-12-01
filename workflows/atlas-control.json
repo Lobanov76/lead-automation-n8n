@@ -1,0 +1,352 @@
+{
+  "id": "atlasControl0001",
+  "name": "Atlas — контроль менеджеров и отчёт",
+  "nodes": [
+    {
+      "id": "e5798a40-f1fe-422c-ac59-1841a649fc6f",
+      "name": "Каждые 5 минут",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2b9308f8-1c0f-487d-a66c-792de52eabf4",
+      "name": "Заявки",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Лист1"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REPLACE_ME",
+          "name": "Google Service Account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "0648d1b0-c3f3-48aa-a95f-ca398564efa4",
+      "name": "Контроль",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Каждые 5 минут: кто из менеджеров «забыл» про заявку?\n// 10 мин без реакции — напоминание в группу, 20 мин — сообщение владельцу.\nconst GROUP = '-100YOUR_MANAGERS_GROUP_ID';\nconst OWNER = 'YOUR_OWNER_CHAT_ID';\nconst now = DateTime.now().setZone('Asia/Tashkent');\n\n// Напоминаем только в рабочее время (Пн–Сб 9:00–21:00)\nif (now.weekday === 7 || now.hour < 9 || now.hour >= 21) return [];\n\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst out = [];\nfor (const { json: r } of $input.all()) {\n  if (!r.ID || r['Статус'] !== 'Новая') continue;\n  const created = DateTime.fromFormat(String(r['Дата']), 'yyyy-MM-dd HH:mm', { zone: 'Asia/Tashkent' });\n  if (!created.isValid) continue;\n  const age = Math.round(now.diff(created, 'minutes').minutes);\n  const who = `${esc(r['Имя'] || 'без имени')} · ${esc(r['Курс'])} · ID ${esc(r.ID)}`;\n\n  if (age >= 20 && r['Напоминание'] !== 'владелец') {\n    out.push({ json: { chatId: OWNER, mark: 'владелец', id: r.ID,\n      text: `🚨 <b>Заявку не взяли ${age} мин</b>\\n${who}\\nОценка: ${esc(r['Оценка'])}. Проверьте группу менеджеров.` } });\n  } else if (age >= 10 && !r['Напоминание']) {\n    out.push({ json: { chatId: GROUP, mark: '10 мин', id: r.ID,\n      text: `⏰ <b>Заявка ждёт уже ${age} мин!</b>\\n${who}\\nНажмите «Беру» в карточке выше.` } });\n  }\n}\nreturn out;\n"
+      }
+    },
+    {
+      "id": "7373b880-09b4-4273-a618-93e43dd736db",
+      "name": "Напомнить",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "none",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "c158306b-ef06-4b50-ab00-6ea3a992b24f",
+      "name": "Отметка",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $('Контроль').all().map(i => ({ json: { 'ID': i.json.id, 'Напоминание': i.json.mark } }));"
+      }
+    },
+    {
+      "id": "9014d72e-32c3-4a67-a701-eb1cbbcfe116",
+      "name": "Записать отметку",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Лист1"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ID"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REPLACE_ME",
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "id": "6d2737b5-22e6-4faa-ad8f-df3974a7df5e",
+      "name": "Каждый день в 20:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 20 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "0c70849f-610a-4c49-a549-6eae953cfa39",
+      "name": "Заявки за день",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Лист1"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REPLACE_ME",
+          "name": "Google Service Account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "001b5e83-780d-4055-a9e6-91872cf30763",
+      "name": "Отчёт",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Ежедневный отчёт владельцу (20:00 по Ташкенту)\nconst now = DateTime.now().setZone('Asia/Tashkent');\nconst today = now.toFormat('yyyy-MM-dd');\nconst rows = $input.all().map(i => i.json).filter(r => r.ID && String(r['Дата']).startsWith(today));\n\nconst count = (k, v) => rows.filter(r => r[k] === v).length;\nconst real = rows.filter(r => r['Статус'] !== 'Спам');\nconst timed = real.filter(r => r['Минут до реакции'] !== '' && r['Минут до реакции'] != null).map(r => Number(r['Минут до реакции'])).filter(n => !Number.isNaN(n));\nconst avg = timed.length ? Math.round(timed.reduce((a, b) => a + b, 0) / timed.length) : null;\nconst within15 = timed.filter(n => n <= 15).length;\n\nconst bySource = {};\nfor (const r of real) bySource[r['Источник']] = (bySource[r['Источник']] || 0) + 1;\nconst byCourse = {};\nfor (const r of real) byCourse[r['Курс']] = (byCourse[r['Курс']] || 0) + 1;\nconst top = Object.entries(byCourse).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k} — ${v}`).join(', ');\n\nconst text = rows.length === 0\n  ? `📊 <b>Отчёт за ${now.setLocale('ru').toFormat('d MMMM')}</b>\\nСегодня заявок не было.`\n  : [\n    `📊 <b>Отчёт за ${now.setLocale('ru').toFormat('d MMMM')}</b>`,\n    '',\n    `Заявок: <b>${real.length}</b>${rows.length - real.length ? ` (+${rows.length - real.length} спам отсеян)` : ''}`,\n    `🔥 горячих ${count('Оценка', 'горячая')} · 🌤 тёплых ${count('Оценка', 'тёплая')} · ❄️ холодных ${count('Оценка', 'холодная')}`,\n    '',\n    `✅ Записаны на пробный: <b>${count('Статус', 'Записан на пробный')}</b>`,\n    `✋ В работе: ${count('Статус', 'В работе')} · ❌ Отказ: ${count('Статус', 'Отказ')}`,\n    `⚠️ Никто не взял: <b>${count('Статус', 'Новая')}</b>`,\n    '',\n    avg !== null ? `⏱ Средняя реакция менеджера: <b>${avg} мин</b> (за 15 мин — ${within15} из ${timed.length})` : '⏱ Реакции менеджеров пока нет',\n    `📥 Источники: ${Object.entries(bySource).map(([k, v]) => `${k} — ${v}`).join(', ')}`,\n    top ? `📚 Популярные курсы: ${top}` : '',\n  ].filter(s => s !== '').join('\\n');\n\nreturn [{ json: { chatId: 'YOUR_OWNER_CHAT_ID', text } }];\n"
+      }
+    },
+    {
+      "id": "fe67fdc6-4995-4ad7-afbe-3c9830fd1872",
+      "name": "Отправить отчёт",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "none",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Каждые 5 минут": {
+      "main": [
+        [
+          {
+            "node": "Заявки",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Заявки": {
+      "main": [
+        [
+          {
+            "node": "Контроль",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Контроль": {
+      "main": [
+        [
+          {
+            "node": "Напомнить",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Напомнить": {
+      "main": [
+        [
+          {
+            "node": "Отметка",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Отметка": {
+      "main": [
+        [
+          {
+            "node": "Записать отметку",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Каждый день в 20:00": {
+      "main": [
+        [
+          {
+            "node": "Заявки за день",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Заявки за день": {
+      "main": [
+        [
+          {
+            "node": "Отчёт",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Отчёт": {
+      "main": [
+        [
+          {
+            "node": "Отправить отчёт",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Tashkent",
+    "saveManualExecutions": true
+  },
+  "pinData": {}
+}
